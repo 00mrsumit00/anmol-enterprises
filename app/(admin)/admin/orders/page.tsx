@@ -264,10 +264,46 @@ export default function AdminOrdersPage() {
     }
   }
 
-  // Filter calculations (IST Timezone consistent)
+  // Dynamic Date Range Helper variables (IST Timezone consistent)
+  const todayStr = getTodayLocalDateStr()
+  const now = new Date()
+  const yDate = new Date(now)
+  yDate.setDate(yDate.getDate() - 1)
+  const yStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(yDate)
+  const past7Date = new Date(now)
+  past7Date.setDate(past7Date.getDate() - 7)
+  const p7Str = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(past7Date)
+  const firstDayMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  const fMonthStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(firstDayMonth)
+
+  const isTodayActive = fromDate === todayStr && toDate === todayStr
+  const isYesterdayActive = fromDate === yStr && toDate === yStr
+  const isLast7Active = fromDate === p7Str && toDate === todayStr
+  const isThisMonthActive = fromDate === fMonthStr && toDate === todayStr
+
+  const getDateRangeLabel = () => {
+    if (!fromDate && !toDate) return 'all time'
+    if (isTodayActive) return 'today'
+    if (isYesterdayActive) return 'yesterday'
+    if (isLast7Active) return 'last 7 days'
+    if (isThisMonthActive) return 'this month'
+    if (fromDate === toDate) return fromDate
+    return `${fromDate} to ${toDate}`
+  }
+  const datePeriodLabel = getDateRangeLabel()
+
+  // 1. Orders scoped to the currently active date filter (for upper KPI cards & stage tab counts)
+  const dateFilteredOrders = orders.filter((order: any) => {
+    const orderDate = getOrderLocalDate(order.createdAt || order.deliveryDate)
+    if (fromDate && orderDate < fromDate) return false
+    if (toDate && orderDate > toDate) return false
+    return true
+  })
+
+  // 2. Orders further filtered by Status and Search Query (for the table list)
   const getFilteredOrders = () => {
-    return orders.filter((order: any) => {
-      // 1. Status Filter
+    return dateFilteredOrders.filter((order: any) => {
+      // Status Filter
       if (statusFilter === 'ACTIVE') {
         // Exclude completed or returned orders from active dispatch workspace
         if (['DELIVERED', 'RETURNED', 'CANCELLED'].includes(order.status)) return false
@@ -279,12 +315,7 @@ export default function AdminOrdersPage() {
       }
       // When statusFilter === 'ALL', no status exclusion
 
-      // 2. Date Range Filter
-      const orderDate = getOrderLocalDate(order.createdAt || order.deliveryDate)
-      if (fromDate && orderDate < fromDate) return false
-      if (toDate && orderDate > toDate) return false
-
-      // 3. Search Filter
+      // Search Filter
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase()
         const matchNum = order.orderNumber?.toLowerCase().includes(query)
@@ -301,30 +332,25 @@ export default function AdminOrdersPage() {
 
   const filtered = getFilteredOrders()
 
-  // Real-time KPI calculations
-  const todayStr = getTodayLocalDateStr()
-  const todayOrders = orders.filter((o: any) => {
-    const d = getOrderLocalDate(o.createdAt || o.deliveryDate)
-    return d === todayStr
-  })
-  const totalTodayCount = todayOrders.length || orders.length
+  // 3. Real-time KPI calculations dynamically scoped to the date filter
+  const totalOrdersCount = dateFilteredOrders.length
 
-  // Needs action: CONFIRMED or PACKING
-  const needsActionCount = orders.filter((o: any) => ['PENDING', 'CONFIRMED', 'PACKING'].includes(o.status)).length
+  // Needs action: PENDING, CONFIRMED or PACKING in selected date range
+  const needsActionCount = dateFilteredOrders.filter((o: any) => ['PENDING', 'CONFIRMED', 'PACKING'].includes(o.status)).length
 
-  // Unassigned: PACKED or CONFIRMED without assigned driver
-  const unassignedCount = orders.filter((o: any) => (o.status === 'PACKED' || o.status === 'CONFIRMED') && !o.driverId).length
+  // Unassigned: PACKED or CONFIRMED without assigned driver in selected date range
+  const unassignedCount = dateFilteredOrders.filter((o: any) => (o.status === 'PACKED' || o.status === 'CONFIRMED') && !o.driverId).length
 
-  // Out for delivery
-  const outForDeliveryCount = orders.filter((o: any) => o.status === 'OUT_FOR_DELIVERY').length
+  // Out for delivery in selected date range
+  const outForDeliveryCount = dateFilteredOrders.filter((o: any) => o.status === 'OUT_FOR_DELIVERY').length
 
-  // Delivered
-  const deliveredOrders = orders.filter((o: any) => o.status === 'DELIVERED')
+  // Delivered in selected date range
+  const deliveredOrders = dateFilteredOrders.filter((o: any) => o.status === 'DELIVERED')
   const deliveredCount = deliveredOrders.length
   const deliveredEarned = deliveredOrders.reduce((sum: number, o: any) => sum + (o.totalAmount || 0), 0)
 
-  // COD to collect: CASH_ON_DELIVERY orders not cancelled and not paid yet
-  const codOrders = orders.filter((o: any) => 
+  // COD to collect in selected date range: CASH_ON_DELIVERY orders not cancelled and not paid yet
+  const codOrders = dateFilteredOrders.filter((o: any) => 
     o.paymentMethod === 'CASH_ON_DELIVERY' && 
     o.status !== 'CANCELLED' && 
     o.paymentStatus !== 'PAID'
@@ -332,18 +358,18 @@ export default function AdminOrdersPage() {
   const codAmount = codOrders.reduce((sum: number, o: any) => sum + (o.totalAmount || 0), 0)
   const codOrdersCount = codOrders.length
 
-  // Dynamic filter pill counts
+  // 4. Dynamic stage filter pill counts scoped to the selected date filter
   const statusCounts = {
-    ACTIVE: orders.filter((o: any) => !['DELIVERED', 'RETURNED', 'CANCELLED'].includes(o.status)).length,
-    ALL: orders.length,
-    DELIVERED: orders.filter((o: any) => o.status === 'DELIVERED').length,
-    RETURNED: orders.filter((o: any) => ['RETURNED', 'CANCELLED'].includes(o.status)).length,
-    CONFIRMED: orders.filter((o: any) => o.status === 'CONFIRMED').length,
-    PACKING: orders.filter((o: any) => o.status === 'PACKING').length,
-    PACKED: orders.filter((o: any) => o.status === 'PACKED').length,
-    ASSIGNED: orders.filter((o: any) => o.status === 'ASSIGNED').length,
-    OUT_FOR_DELIVERY: orders.filter((o: any) => o.status === 'OUT_FOR_DELIVERY').length,
-    PENDING: orders.filter((o: any) => o.status === 'PENDING').length,
+    ACTIVE: dateFilteredOrders.filter((o: any) => !['DELIVERED', 'RETURNED', 'CANCELLED'].includes(o.status)).length,
+    ALL: dateFilteredOrders.length,
+    DELIVERED: dateFilteredOrders.filter((o: any) => o.status === 'DELIVERED').length,
+    RETURNED: dateFilteredOrders.filter((o: any) => ['RETURNED', 'CANCELLED'].includes(o.status)).length,
+    CONFIRMED: dateFilteredOrders.filter((o: any) => o.status === 'CONFIRMED').length,
+    PACKING: dateFilteredOrders.filter((o: any) => o.status === 'PACKING').length,
+    PACKED: dateFilteredOrders.filter((o: any) => o.status === 'PACKED').length,
+    ASSIGNED: dateFilteredOrders.filter((o: any) => o.status === 'ASSIGNED').length,
+    OUT_FOR_DELIVERY: dateFilteredOrders.filter((o: any) => o.status === 'OUT_FOR_DELIVERY').length,
+    PENDING: dateFilteredOrders.filter((o: any) => o.status === 'PENDING').length,
   }
 
   // Export to Bank-Statement Style Excel Workbook (.xlsx)
@@ -564,8 +590,10 @@ export default function AdminOrdersPage() {
         <div className="bg-[#111625] p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-800/80 shadow-md sm:shadow-xl flex flex-col justify-between">
           <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-400">Total orders</span>
           <div className="mt-1.5 sm:mt-2">
-            <span className="text-lg sm:text-2xl font-black text-white leading-none">{totalTodayCount}</span>
-            <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium block mt-0.5 sm:mt-1">today</span>
+            <span className="text-lg sm:text-2xl font-black text-white leading-none">{totalOrdersCount}</span>
+            <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium block mt-0.5 sm:mt-1 capitalize truncate" title={datePeriodLabel}>
+              {datePeriodLabel}
+            </span>
           </div>
         </div>
 
@@ -605,7 +633,7 @@ export default function AdminOrdersPage() {
           <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-400">Delivered</span>
           <div className="mt-1.5 sm:mt-2">
             <span className="text-lg sm:text-2xl font-black text-emerald-400 leading-none">{deliveredCount}</span>
-            <span className="text-[10px] sm:text-[11px] text-emerald-400 font-semibold block mt-0.5 sm:mt-1">₹{deliveredEarned} earned</span>
+            <span className="text-[10px] sm:text-[11px] text-emerald-400 font-semibold block mt-0.5 sm:mt-1">₹{Number(deliveredEarned.toFixed(2)).toLocaleString('en-IN')} earned</span>
           </div>
         </div>
 
@@ -669,7 +697,7 @@ export default function AdminOrdersPage() {
                 type="button"
                 onClick={() => setDatePreset('today')}
                 className={`px-2.5 py-1 sm:py-1.5 rounded-lg font-bold text-[11px] whitespace-nowrap transition-all ${
-                  fromDate === getTodayLocalDateStr() && toDate === getTodayLocalDateStr()
+                  isTodayActive
                     ? 'bg-amber-500 text-slate-950 shadow-xs'
                     : 'bg-[#0B0F19] text-slate-400 hover:text-white border border-slate-800'
                 }`}
@@ -679,21 +707,33 @@ export default function AdminOrdersPage() {
               <button
                 type="button"
                 onClick={() => setDatePreset('yesterday')}
-                className="px-2.5 py-1 sm:py-1.5 bg-[#0B0F19] text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700 rounded-lg font-bold text-[11px] whitespace-nowrap transition-all"
+                className={`px-2.5 py-1 sm:py-1.5 rounded-lg font-bold text-[11px] whitespace-nowrap transition-all ${
+                  isYesterdayActive
+                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                    : 'bg-[#0B0F19] text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700'
+                }`}
               >
                 Yesterday
               </button>
               <button
                 type="button"
                 onClick={() => setDatePreset('last7')}
-                className="px-2.5 py-1 sm:py-1.5 bg-[#0B0F19] text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700 rounded-lg font-bold text-[11px] whitespace-nowrap transition-all"
+                className={`px-2.5 py-1 sm:py-1.5 rounded-lg font-bold text-[11px] whitespace-nowrap transition-all ${
+                  isLast7Active
+                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                    : 'bg-[#0B0F19] text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700'
+                }`}
               >
                 Last 7 Days
               </button>
               <button
                 type="button"
                 onClick={() => setDatePreset('thisMonth')}
-                className="px-2.5 py-1 sm:py-1.5 bg-[#0B0F19] text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700 rounded-lg font-bold text-[11px] whitespace-nowrap transition-all"
+                className={`px-2.5 py-1 sm:py-1.5 rounded-lg font-bold text-[11px] whitespace-nowrap transition-all ${
+                  isThisMonthActive
+                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                    : 'bg-[#0B0F19] text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700'
+                }`}
               >
                 This Month
               </button>
