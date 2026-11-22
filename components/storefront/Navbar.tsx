@@ -159,8 +159,9 @@ function NavbarContent() {
           setSavedAddressText(`${info.city || 'Home'} - ${shortAddr}`)
           return
         } else if (info.area) {
-          setSavedAddressText(`${info.area}, Latur`)
-          setSelectedCity(info.city || `${info.area}, Latur`)
+          const display = info.city || info.area
+          setSavedAddressText(display)
+          setSelectedCity(display)
           return
         } else if (info.city) {
           setSavedAddressText(info.city)
@@ -192,18 +193,30 @@ function NavbarContent() {
           const data = await res.json()
           const addr = data.address || {}
 
-          // Extract human-readable locality
-          const resolvedName =
+          // Dynamically extract city/town/district
+          const detectedCity =
+            addr.city ||
+            addr.town ||
+            addr.village ||
+            addr.municipality ||
+            addr.state_district ||
+            addr.county ||
+            'Latur'
+
+          // Dynamically extract human-readable locality/neighborhood
+          const resolvedArea =
             addr.suburb ||
             addr.neighbourhood ||
             addr.residential ||
             addr.road ||
-            addr.village ||
-            addr.town ||
-            addr.city ||
-            'Latur City'
+            addr.quarter ||
+            addr.hamlet ||
+            ''
 
-          const fullDisplay = `${resolvedName}, Latur`
+          // Combine area and city dynamically without hardcoding
+          const fullDisplay = resolvedArea && resolvedArea.toLowerCase() !== detectedCity.toLowerCase()
+            ? `${resolvedArea}, ${detectedCity}`
+            : (resolvedArea || detectedCity)
 
           setSelectedCity(fullDisplay)
           setSavedAddressText(fullDisplay)
@@ -212,7 +225,8 @@ function NavbarContent() {
               'checkout_delivery_info',
               JSON.stringify({
                 city: fullDisplay,
-                area: resolvedName,
+                area: resolvedArea || detectedCity,
+                district: detectedCity,
                 lat: latitude,
                 lon: longitude,
                 timestamp: Date.now(),
@@ -222,10 +236,10 @@ function NavbarContent() {
             console.warn('LocalStorage error:', e)
           }
           setShowLocationModal(false)
-          showToast(`📍 Location set to: ${resolvedName}`, 'success')
+          showToast(`📍 Location set to: ${fullDisplay}`, 'success')
         } catch (err) {
           // Fallback to coordinates with clean label if offline
-          const fallback = `Latur (GPS: ${latitude.toFixed(2)}, ${longitude.toFixed(2)})`
+          const fallback = `GPS (${latitude.toFixed(2)}, ${longitude.toFixed(2)})`
           setSelectedCity(fallback)
           setSavedAddressText(fallback)
           setShowLocationModal(false)
@@ -254,7 +268,7 @@ function NavbarContent() {
       return
     }
 
-    const displayLocation = `${trimmed}, Latur`
+    const displayLocation = trimmed
     setSelectedCity(displayLocation)
     setSavedAddressText(displayLocation)
     try {
