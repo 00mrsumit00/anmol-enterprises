@@ -6,7 +6,8 @@ import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { 
   Snowflake, User, LogOut, 
-  LayoutDashboard, MapPin, ChevronDown, Zap, Mic, Search, Wallet, Sparkles, ArrowRight, MessageSquare
+  LayoutDashboard, MapPin, ChevronDown, Zap, Mic, Search, Wallet, Sparkles, ArrowRight, MessageSquare,
+  Navigation, X
 } from 'lucide-react'
 import { useCart } from '@/hooks/useCart'
 import { useToast } from '@/components/ui/Toast'
@@ -68,6 +69,8 @@ function NavbarContent() {
   const [showLocationModal, setShowLocationModal] = useState(false)
   const [selectedCity, setSelectedCity] = useState('Latur City')
   const [savedAddressText, setSavedAddressText] = useState('Home - Latur City, Maharashtra')
+  const [isDetectingLocation, setIsDetectingLocation] = useState(false)
+  const [manualAreaInput, setManualAreaInput] = useState('')
   const [isScrolled, setIsScrolled] = useState(false)
   const [placeholderIndex, setPlaceholderIndex] = useState(0)
 
@@ -155,6 +158,14 @@ function NavbarContent() {
           const shortAddr = info.address.length > 26 ? `${info.address.slice(0, 24)}...` : info.address
           setSavedAddressText(`${info.city || 'Home'} - ${shortAddr}`)
           return
+        } else if (info.area) {
+          setSavedAddressText(`${info.area}, Latur`)
+          setSelectedCity(info.city || `${info.area}, Latur`)
+          return
+        } else if (info.city) {
+          setSavedAddressText(info.city)
+          setSelectedCity(info.city)
+          return
         }
       }
       if (user?.businessAddress) {
@@ -162,6 +173,106 @@ function NavbarContent() {
       }
     } catch {}
   }, [user])
+
+  // ─── Modern Location Selector Handlers ──────────────────────────────────────────
+  const handleDetectLocation = () => {
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+      showToast('Geolocation is not supported by your browser', 'error')
+      return
+    }
+    setIsDetectingLocation(true)
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude } = position.coords
+        try {
+          // Reverse-geocode using OpenStreetMap Nominatim
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`
+          )
+          const data = await res.json()
+          const addr = data.address || {}
+
+          // Extract human-readable locality
+          const resolvedName =
+            addr.suburb ||
+            addr.neighbourhood ||
+            addr.residential ||
+            addr.road ||
+            addr.village ||
+            addr.town ||
+            addr.city ||
+            'Latur City'
+
+          const fullDisplay = `${resolvedName}, Latur`
+
+          setSelectedCity(fullDisplay)
+          setSavedAddressText(fullDisplay)
+          try {
+            localStorage.setItem(
+              'checkout_delivery_info',
+              JSON.stringify({
+                city: fullDisplay,
+                area: resolvedName,
+                lat: latitude,
+                lon: longitude,
+                timestamp: Date.now(),
+              })
+            )
+          } catch (e) {
+            console.warn('LocalStorage error:', e)
+          }
+          setShowLocationModal(false)
+          showToast(`📍 Location set to: ${resolvedName}`, 'success')
+        } catch (err) {
+          // Fallback to coordinates with clean label if offline
+          const fallback = `Latur (GPS: ${latitude.toFixed(2)}, ${longitude.toFixed(2)})`
+          setSelectedCity(fallback)
+          setSavedAddressText(fallback)
+          setShowLocationModal(false)
+          showToast('📍 Location detected via GPS', 'success')
+        } finally {
+          setIsDetectingLocation(false)
+        }
+      },
+      (error) => {
+        setIsDetectingLocation(false)
+        let msg = 'Unable to retrieve your location'
+        if (error.code === error.PERMISSION_DENIED) {
+          msg = 'Location permission denied. Please enter your area manually below.'
+        }
+        showToast(msg, 'error')
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    )
+  }
+
+  const handleManualAreaSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = manualAreaInput.trim()
+    if (!trimmed) {
+      showToast('Please enter your area or landmark', 'error')
+      return
+    }
+
+    const displayLocation = `${trimmed}, Latur`
+    setSelectedCity(displayLocation)
+    setSavedAddressText(displayLocation)
+    try {
+      localStorage.setItem(
+        'checkout_delivery_info',
+        JSON.stringify({
+          city: displayLocation,
+          area: trimmed,
+          timestamp: Date.now(),
+        })
+      )
+    } catch (e) {
+      console.warn('LocalStorage error:', e)
+    }
+    setShowLocationModal(false)
+    setManualAreaInput('')
+    showToast(`📍 Delivery area updated to ${trimmed}`, 'success')
+  }
 
   // Track window scroll for desktop compact search bar
   useEffect(() => {
@@ -607,46 +718,100 @@ function NavbarContent() {
 
       {/* Location City Picker Modal */}
       {showLocationModal && (
-        <div className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-gray-100 animate-fade-in">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center">
-                  <MapPin className="w-4 h-4 text-[#FF6B00]" />
+        <div 
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+          onClick={() => setShowLocationModal(false)}
+        >
+          <div
+            className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-gray-100 overflow-hidden transform transition-all p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-gray-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+                  <MapPin className="w-5 h-5" />
                 </div>
-                <h3 className="font-black text-sm text-gray-900">Select Delivery City</h3>
+                <div>
+                  <h3 className="font-extrabold text-base text-gray-900 leading-none">
+                    Select Delivery Location
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Serving Latur & adjoining regions
+                  </p>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setShowLocationModal(false)}
-                className="text-gray-400 hover:text-gray-600 text-sm font-bold w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100"
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center transition cursor-pointer"
+                aria-label="Close Modal"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-xs text-gray-500 font-medium mt-3 mb-4">
-              We deliver frozen foods at -18°C across these regional hubs:
-            </p>
+            <div className="mt-5 space-y-4">
+              {/* Option 1: GPS Detect Button */}
+              <button
+                type="button"
+                onClick={handleDetectLocation}
+                disabled={isDetectingLocation}
+                className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-[#0c831f] hover:bg-[#0a6f1a] text-white font-bold text-sm shadow-md shadow-emerald-700/15 transition active:scale-[0.99] disabled:opacity-75 cursor-pointer"
+              >
+                {isDetectingLocation ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Detecting precise location...</span>
+                  </>
+                ) : (
+                  <>
+                    <Navigation className="w-4 h-4 fill-current" />
+                    <span>Detect my current location</span>
+                  </>
+                )}
+              </button>
 
-            <div className="flex flex-col gap-2">
-              {['Latur City (Express Delivery)', 'Osmanabad Regional', 'Nanded Metro', 'Bidar Hub'].map((city) => (
-                <button
-                  key={city}
-                  onClick={() => {
-                    setSelectedCity(city)
-                    setShowLocationModal(false)
-                    showToast(`Delivery area updated to ${city}`, 'info')
-                  }}
-                  className={`p-3 rounded-2xl text-xs font-bold text-left border transition-all flex items-center gap-2 ${
-                    selectedCity === city
-                      ? 'bg-orange-50 border-[#FF6B00] text-[#FF6B00]'
-                      : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  <MapPin className={`w-3.5 h-3.5 shrink-0 ${selectedCity === city ? 'text-[#FF6B00]' : 'text-gray-400'}`} />
-                  {city}
-                </button>
-              ))}
+              {/* Divider */}
+              <div className="relative flex items-center justify-center">
+                <div className="border-t border-gray-200 w-full" />
+                <span className="bg-white px-3 text-xs uppercase tracking-wider font-bold text-gray-400 absolute">
+                  OR
+                </span>
+              </div>
+
+              {/* Option 2: Manual Search / Entry */}
+              <form onSubmit={handleManualAreaSubmit} className="space-y-3">
+                <label className="block text-xs font-bold text-gray-700">
+                  Enter Area, Landmark or Street
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={manualAreaInput}
+                      onChange={(e) => setManualAreaInput(e.target.value)}
+                      placeholder="e.g. Ausa Road, Shivaji Chowk, MIDC..."
+                      className="w-full pl-9 pr-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2.5 bg-gray-900 hover:bg-black text-white text-sm font-bold rounded-xl transition cursor-pointer shrink-0"
+                  >
+                    Set Area
+                  </button>
+                </div>
+              </form>
+
+              {/* Current Selection Footnote */}
+              <div className="bg-emerald-50/70 border border-emerald-100/80 rounded-xl p-3 flex items-center gap-2.5 text-xs text-emerald-900 mt-2">
+                <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="truncate">
+                  Currently delivering to: <strong>{selectedCity}</strong>
+                </span>
+              </div>
             </div>
           </div>
         </div>
