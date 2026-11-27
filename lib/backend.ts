@@ -1533,6 +1533,9 @@ apiRouter.get('/admin/reports', authMiddleware, requireRole(['ADMIN', 'STAFF']),
       include: {
         items: {
           include: {
+            product: {
+              select: { imageUrl: true, category: { select: { name: true } } }
+            },
             variant: {
               select: { unitCost: true }
             }
@@ -1569,7 +1572,9 @@ apiRouter.get('/admin/reports', authMiddleware, requireRole(['ADMIN', 'STAFF']),
     const statusCounts: Record<string, number> = {}
     const paymentMethodCounts: Record<string, { count: number; total: number }> = {}
     const dailyMap: Record<string, { date: string; revenue: number; orders: number }> = {}
-    const productSalesMap: Record<string, { name: string; quantity: number; revenue: number }> = {}
+    const productSalesMap: Record<string, { name: string; quantity: number; revenue: number; imageUrl?: string | null; category?: string }> = {}
+    const categorySalesMap: Record<string, number> = {}
+    let totalUnitsSold = 0
 
     for (const order of orders) {
       const isDelivered = order.status === 'DELIVERED'
@@ -1604,9 +1609,18 @@ apiRouter.get('/admin/reports', authMiddleware, requireRole(['ADMIN', 'STAFF']),
         // Item breakdown & COGS calculation
         for (const item of order.items) {
           const pName = item.productName || 'McCain Item'
-          if (!productSalesMap[pName]) productSalesMap[pName] = { name: pName, quantity: 0, revenue: 0 }
+          const img = (item as any).product?.imageUrl || null
+          const cat = (item as any).product?.category?.name || 'General'
+
+          if (!productSalesMap[pName]) {
+            productSalesMap[pName] = { name: pName, quantity: 0, revenue: 0, imageUrl: img, category: cat }
+          }
           productSalesMap[pName].quantity += item.quantity
           productSalesMap[pName].revenue += item.lineTotal
+          if (img && !productSalesMap[pName].imageUrl) productSalesMap[pName].imageUrl = img
+
+          categorySalesMap[cat] = (categorySalesMap[cat] || 0) + item.lineTotal
+          totalUnitsSold += item.quantity
 
           const variantCost = (item as any).variant?.unitCost
           if (variantCost && variantCost > 0) {
@@ -1662,6 +1676,7 @@ apiRouter.get('/admin/reports', authMiddleware, requireRole(['ADMIN', 'STAFF']),
     return res.json({
       summary: {
         totalOrders,
+        totalUnitsSold,
         totalRevenue: Math.round(totalRevenue),
         b2bRevenue: Math.round(b2bRevenue),
         retailRevenue: Math.round(retailRevenue),
@@ -1681,6 +1696,9 @@ apiRouter.get('/admin/reports', authMiddleware, requireRole(['ADMIN', 'STAFF']),
         netGstPayable
       },
       topProducts,
+      categorySales: Object.entries(categorySalesMap)
+        .map(([name, revenue]) => ({ name, revenue: Math.round(revenue) }))
+        .sort((a, b) => b.revenue - a.revenue),
       dailyTrends,
       paymentMethodCounts,
       statusCounts,
