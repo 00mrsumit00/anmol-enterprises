@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Sparkles,
   ArrowLeft,
+  Zap,
 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useToast } from '@/components/ui/Toast'
@@ -62,6 +63,17 @@ interface ChatMessage {
   readAt: string | null
   createdAt: string
 }
+
+const ADMIN_QUICK_REPLIES = [
+  { id: '1', label: '✅ Order Packed', text: 'Befikar rahiye! Aapka order confirm ho gaya hai aur sub-zero (-18°C) insulated box me dispatch ke liye ready hai.' },
+  { id: '2', label: '🚚 Out for Delivery', text: 'Aapka order dispatch ho chuka hai! Hamara delivery vehicle aapke location ke liye nikal chuka hai.' },
+  { id: '3', label: '📞 Driver Calling', text: 'Hamare delivery partner ko instruction de di gayi hai, wo aapke address par pahunchte hi call karenge.' },
+  { id: '4', label: '❄️ Sub-Zero Freshness', text: 'Hamari delivery 100% temperature-controlled cold chain se hoti hai, McCain ke sabhi items bilkul frozen milenge.' },
+  { id: '5', label: '📄 GST Invoice Shared', text: 'Aapka GST Tax Invoice generate ho chuka hai aur WhatsApp / Email par share kar diya gaya hai.' },
+  { id: '6', label: '💼 B2B Wholesale Rates', text: 'Hotels aur Cafes ke liye bulk carton pricing list share kar di gayi hai. Minimum order discount apply hoga.' },
+  { id: '7', label: '🔄 Return / Replacement', text: 'Kripya item ka photo aur batch number share karein, hum turant replacement process kar denge.' },
+  { id: '8', label: '⏳ Short Delay Update', text: 'Route me thoda traffic hone ki wajah se agle 20-30 minute me delivery pahunch jayegi. Suvidha ke liye khed hai.' },
+]
 
 export default function AdminMessagesPage() {
   const { showToast } = useToast()
@@ -555,6 +567,25 @@ export default function AdminMessagesPage() {
                 })
               )}
               <div ref={messagesEndRef} />
+            </div>
+
+            {/* Quick Replies Bar */}
+            <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar select-none">
+              <span className="text-[11px] font-bold text-orange-600 dark:text-orange-400 bg-orange-100/70 dark:bg-orange-950/50 px-2 py-0.5 rounded-md shrink-0 flex items-center gap-1">
+                <Zap className="w-3 h-3 fill-current" />
+                Quick Reply:
+              </span>
+              {ADMIN_QUICK_REPLIES.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setReplyText(r.text)}
+                  className="shrink-0 text-xs font-medium px-2.5 py-1 rounded-full bg-white dark:bg-slate-700 hover:bg-orange-50 dark:hover:bg-orange-950/40 text-slate-700 dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-300 border border-slate-200 dark:border-slate-600 transition-all active:scale-95 whitespace-nowrap cursor-pointer shadow-2xs"
+                  title={r.text}
+                >
+                  {r.label}
+                </button>
+              ))}
             </div>
 
             {/* Composer Footer */}
